@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Internal QR Tool Pro</title>
+    <script src="qrcode.min.js"></script>
+    <script src="html5-qrcode.min.js"></script>
+    <style>
+        :root { --primary: #2563eb; --secondary: #64748b; --success: #10b981; --bg: #f1f5f9; }
+        body { font-family: sans-serif; background: var(--bg); display: flex; justify-content: center; padding: 20px; }
+        .container { background: white; width: 100%; max-width: 500px; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        
+        .tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; }
+        .tab { padding: 10px 20px; cursor: pointer; border-bottom: 3px solid transparent; font-weight: bold; color: var(--secondary); }
+        .tab.active { border-color: var(--primary); color: var(--primary); }
+        .content { display: none; }
+        .content.active { display: block; }
+
+        input, button { width: 100%; padding: 12px; margin: 10px 0; border-radius: 6px; border: 1px solid #ddd; box-sizing: border-box; }
+        button { background: var(--primary); color: white; border: none; font-weight: bold; cursor: pointer; }
+        
+        /* Scanner specific styles */
+        #reader { width: 100%; border-radius: 8px; overflow: hidden; background: #000; margin-bottom: 10px; }
+        .file-input-wrapper { margin-top: 15px; padding: 15px; border: 2px dashed #cbd5e1; border-radius: 8px; text-align: center; }
+        .file-input-wrapper label { cursor: pointer; color: var(--primary); font-weight: bold; }
+        
+        #scan-result { margin-top: 15px; padding: 15px; background: #f0fdf4; border-left: 4px solid var(--success); word-break: break-all; display: none; }
+        #qrcode { display: flex; justify-content: center; margin: 20px 0; }
+        .divider { margin: 20px 0; border-top: 1px solid #e2e8f0; position: relative; }
+        .divider span { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: white; padding: 0 10px; color: #94a3b8; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('gen')">Generator</div>
+        <div class="tab" onclick="switchTab('scan')">Scanner</div>
+    </div>
+
+    <div id="gen-section" class="content active">
+        <input type="text" id="qr-input" placeholder="Enter text to encode..." value="https://example.com">
+        <button onclick="generateQR()">Generate QR Code</button>
+        <div id="qrcode"></div>
+        <button id="dl-btn" style="background: var(--success); display:none;" onclick="downloadQR()">Download PNG</button>
+    </div>
+
+    <div id="scan-section" class="content">
+        <div id="reader"></div>
+        
+        <div class="divider"><span>OR</span></div>
+
+        <div class="file-input-wrapper">
+            <p style="margin:0 0 10px 0; font-size: 14px; color: #64748b;">Upload from gallery</p>
+            <input type="file" id="qr-input-file" accept="image/*" style="display: none;">
+            <label for="qr-input-file">Click to choose a photo</label>
+        </div>
+
+        <div id="scan-result">
+            <strong>Found Data:</strong> <br>
+            <span id="result-text" style="color: #166534;"></span>
+            <button onclick="copyResult()" style="margin-top:10px; background: var(--secondary); font-size: 12px;">Copy Result</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- TAB LOGIC ---
+    function switchTab(type) {
+        document.querySelectorAll('.tab, .content').forEach(el => el.classList.remove('active'));
+        if(type === 'gen') {
+            document.querySelector('.tab:nth-child(1)').classList.add('active');
+            document.getElementById('gen-section').classList.add('active');
+            stopScanner();
+        } else {
+            document.querySelector('.tab:nth-child(2)').classList.add('active');
+            document.getElementById('scan-section').classList.add('active');
+            startScanner();
+        }
+    }
+
+    // --- GENERATOR ---
+    const qrcode = new QRCode(document.getElementById("qrcode"), { width: 250, height: 250 });
+    function generateQR() {
+        const val = document.getElementById("qr-input").value;
+        if(!val) return alert("Enter text!");
+        qrcode.makeCode(val);
+        document.getElementById("dl-btn").style.display = "block";
+    }
+    function downloadQR() {
+        const img = document.querySelector("#qrcode img");
+        const link = document.createElement("a");
+        link.href = img.src;
+        link.download = "qr-code.png";
+        link.click();
+    }
+
+    // --- SCANNER (CAMERA + FILE) ---
+    let html5QrCode;
+    
+    function showResult(text) {
+        document.getElementById("scan-result").style.display = "block";
+        document.getElementById("result-text").innerText = text;
+        if (navigator.vibrate) navigator.vibrate(100);
+    }
+
+    function startScanner() {
+        html5QrCode = new Html5Qrcode("reader");
+        const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+
+        html5QrCode.start({ facingMode: "environment" }, config, (decodedText) => {
+            showResult(decodedText);
+        }).catch(err => console.error("Camera access denied or not found."));
+    }
+
+    function stopScanner() {
+        if (html5QrCode && html5QrCode.isScanning) {
+            html5QrCode.stop().catch(err => console.log(err));
+        }
+    }
+
+    // FILE UPLOAD LOGIC
+    document.getElementById('qr-input-file').addEventListener('change', e => {
+        if (e.target.files.length == 0) return;
+        
+        const imageFile = e.target.files[0];
+        // We create a new instance specifically for file scanning
+        const fileScanner = new Html5Qrcode("reader"); 
+        
+        fileScanner.scanFile(imageFile, true)
+            .then(decodedText => {
+                showResult(decodedText);
+            })
+            .catch(err => {
+                alert("Could not find a valid QR code in this image.");
+                console.error(err);
+            });
+    });
+
+    function copyResult() {
+        const text = document.getElementById("result-text").innerText;
+        navigator.clipboard.writeText(text);
+        alert("Copied to clipboard!");
+    }
+
+    generateQR(); // Init generator
+</script>
+
+</body>
+          </html>
+          
